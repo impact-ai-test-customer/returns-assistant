@@ -1,13 +1,16 @@
 /**
  * The production invocation path for an agent built from this starter. Route your real traffic through
  * `createAzureInvoker().invoke(message)`: it makes the same controlled call as qualification and emits exactly one
- * content-free span per attempted call, stamped with the release. Calls that bypass it emit nothing.
+ * content-free span per attempted call by default. Only the fixed on-demand Development demo opts into content.
  */
 
 import { createEmitter, type ObservationConfig, observationFromEnv } from "./observe.ts";
 import { callAgent, type Receipt, type ReleasePlan } from "./release.ts";
+import { returnsQuestion, returnsStory } from "./returns-story.ts";
 
 export interface AzureInvokerDeps {
+  /** Only the dedicated adapter opts in. No environment variable enables this on other calls. */
+  captureReturnsDemo?: true;
   plan: ReleasePlan;
   /** The confirmation receipt of the release this runtime serves. */
   receipt: Receipt;
@@ -34,8 +37,16 @@ export function createAzureInvoker(deps: AzureInvokerDeps) {
     /** Await pending exports, for a serverless handler that would otherwise freeze them. */
     flush: emitter.flush,
     async invoke(message: string) {
+      const demo = deps.captureReturnsDemo;
+      if (demo && (plan.environment !== "development" || message !== returnsQuestion))
+        throw new Error("unsafe_demo_input");
       let startedAtMs: number | undefined;
-      const stamp = (responseId: string, completed: boolean, endedAtMs: number) =>
+      const stamp = (
+        responseId: string,
+        completed: boolean,
+        endedAtMs: number,
+        story?: ReturnType<typeof returnsStory>,
+      ) =>
         emitter.emit({
           agentName: plan.agentName,
           agentVersion: receipt.agentVersion,
@@ -44,6 +55,7 @@ export function createAzureInvoker(deps: AzureInvokerDeps) {
           bundleDigest: plan.bundleDigest,
           environment: plan.environment,
           projectId: plan.selected.projectId,
+          story,
           responseId,
           completed,
           startedAtMs: startedAtMs ?? endedAtMs,
@@ -60,10 +72,14 @@ export function createAzureInvoker(deps: AzureInvokerDeps) {
         throw error;
       }
       const id = typeof result.response.id === "string" ? result.response.id : "";
+      const completed = result.response.status === "completed";
+      if (demo && completed && !/^resp_[a-zA-Z0-9]{1,128}$/u.test(id))
+        throw new Error("unsafe_demo_response");
       stamp(
-        /^[A-Za-z0-9_-]+$/u.test(id) ? id : "none",
-        result.response.status === "completed",
+        (!demo || completed) && /^[A-Za-z0-9_-]+$/u.test(id) ? id : "none",
+        completed,
         result.endedAtMs,
+        demo && completed ? returnsStory(result.response.output) : undefined,
       );
       return {
         responseId: id,

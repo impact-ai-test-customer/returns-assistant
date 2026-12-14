@@ -30,10 +30,39 @@ globalThis.fetch = async (url, init) => {
   if (target === applicationEndpoint(plan)) {
     assert.equal(method, "POST");
     if (fault === "timeout") throw new Error("private timeout");
+    const answer =
+      fault === "unsafe"
+        ? "Write to private@example.invalid."
+        : fault === "other"
+          ? "Have your order number ready."
+          : "Have your order number or the email address used for your order ready.";
+    const message = {
+      type: "message",
+      status: "completed",
+      role: "assistant",
+      content: [{ type: "output_text", text: answer, annotations: [{ text: "private note" }] }],
+    };
+    const tool = {
+      type: "function_call",
+      name: "getOrder",
+      call_id: "private_call",
+      status: "completed",
+      arguments: "private arguments",
+    };
+    const result = {
+      type: "function_call_output",
+      call_id: fault === "mismatch" ? "other" : tool.call_id,
+      output: "private tool response",
+    };
     return Response.json({
-      id: "resp_example",
+      id: fault === "unsafe-id" ? process.env.IMPACT_PRODUCT_KEY : "resp_example",
       status: fault === "incomplete" ? "incomplete" : "completed",
-      output: [{ type: "message", text: "private reply" }],
+      output: [
+        { type: "reasoning", summary: "private reasoning" },
+        ...(["paired", "mismatch", "proposal"].includes(fault ?? "") ? [tool] : []),
+        ...(["paired", "mismatch"].includes(fault ?? "") ? [result] : []),
+        message,
+      ],
     });
   }
   assert.equal(method, "GET");

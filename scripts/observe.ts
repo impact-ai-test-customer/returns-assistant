@@ -1,5 +1,6 @@
 /** Opt-in OTLP/HTTP observation of one real invocation boundary; never native internal spans. */
 import { randomBytes } from "node:crypto";
+import type { returnsStory } from "./returns-story.ts";
 export interface ObservationConfig {
   endpoint: string;
   productKey: string;
@@ -28,6 +29,7 @@ export interface InvocationObservation {
   projectId: string;
   responseId: string;
   completed: boolean;
+  story?: ReturnType<typeof returnsStory>;
   startedAtMs: number;
   endedAtMs: number;
 }
@@ -36,7 +38,15 @@ export function invocationSpan(
   profile = "azure_qualification_invocation_boundary",
 ) {
   const runtime = profile === "azure_invocation_boundary";
+  const story = runtime && value.environment === "development" && value.completed && value.story;
   const attributes = {
+    ...(story
+      ? {
+          "input.value": story.question,
+          "output.value": story.answer,
+          ...(story.hasOrderResult ? { "gen_ai.tool.name": "getOrder" } : {}),
+        }
+      : {}),
     "gen_ai.operation.name": "invoke_agent",
     "gen_ai.agent.id": value.agentName,
     "gen_ai.agent.name": value.agentName,

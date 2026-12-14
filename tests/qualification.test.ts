@@ -96,3 +96,53 @@ test("qualification checks the live pin then sends one stateless request with fo
     "qualification must omit conversation content",
   );
 });
+
+test("ordinary invocation and qualification never export content, even for the same question", async () => {
+  const { createAzureInvoker } = await import("../scripts/invoke.ts");
+  const { returnsQuestion } = await import("../scripts/returns-story.ts");
+  const exports: string[] = [];
+  const observation = { endpoint: "https://example.invalid/v1/traces", productKey: "fake" };
+  const fetcher: typeof fetch = async (url, init) => {
+    if (String(url) === observation.endpoint) {
+      exports.push(String(init?.body));
+      return Response.json({});
+    }
+    if (init?.method === "GET")
+      return Response.json({
+        properties: {
+          state: "Running",
+          provisioningState: "Succeeded",
+          agents: [{ agentName: plan.agentName, agentVersion: receipt.agentVersion }],
+        },
+      });
+    return Response.json({
+      id: "resp_local",
+      status: "completed",
+      output: [
+        {
+          type: "message",
+          role: "assistant",
+          content: [{ type: "output_text", text: "Have your order number ready." }],
+        },
+      ],
+    });
+  };
+  const getToken = () => "fake";
+  const deps = { plan, receipt, getToken, fetcher, observation };
+  await invokeQualification(plan, receipt, returnsQuestion, getToken, fetcher, observation);
+  const ordinary = createAzureInvoker(deps);
+  await ordinary.invoke(returnsQuestion);
+  await ordinary.flush();
+  assert.equal(exports.length, 2);
+  for (const body of exports)
+    assert.doesNotMatch(body, /input\.value|output\.value|What should|Have your/u);
+  const demo = createAzureInvoker({ ...deps, captureReturnsDemo: true });
+  await assert.rejects(demo.invoke("Other message"), /unsafe_demo_input/u);
+  const production = createAzureInvoker({
+    ...deps,
+    plan: { ...plan, environment: "production" },
+    captureReturnsDemo: true,
+  });
+  await assert.rejects(production.invoke(returnsQuestion), /unsafe_demo_input/u);
+  assert.equal(exports.length, 2);
+});

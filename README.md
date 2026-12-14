@@ -123,7 +123,17 @@ scripts/demo-traffic.sh check
 IMPACT_DEMO_ALLOW_COST=1 scripts/demo-traffic.sh once
 ```
 
-Both validate the binding and receipt, then read Azure to verify the model pin, tool target, immutable version and single running deployment. Preflight cannot establish key revocation status or permission to invoke. `once` sends one fixed general returns question with no order identifiers and `store: false`. It flushes the real content-free root `invoke_agent` span, retaining the Development environment and runtime profile. No retries. A timeout or export failure can still mean a billed request. Reconcile before another run.
+Both validate the binding and receipt, then read Azure to verify the model pin, tool target, immutable version and single running deployment. Preflight cannot establish key revocation status or permission to invoke. `once` sends one fixed general returns question with no order identifiers and `store: false`. It flushes the real root `invoke_agent` span, retaining the Development environment and runtime profile. A timeout, rejected reply or export failure may still cost money. There are no retries. Reconcile before another run.
+
+### Full content for the synthetic Story
+
+Both the source and the destination must keep content. At the source, only this adapter's `once` opts in. It records the exact fixed question as `input.value` and Foundry's actual assistant `output_text` as `output.value`. Story reads these root fields for Asked and Answered. Ordinary invocation, qualification, checks and release evidence stay content-free. The CLI never prints the question or answer.
+
+At the destination, confirm **Full content** for the intended demo Product before sending traffic. **Metadata only** removes these fields at intake. Changing the setting later cannot recover dropped text. The adapter's ingest-only key cannot verify or change that setting. Check Story with the returned trace ID after an authorized run.
+
+Only a single completed assistant message with one short, plain English answer is eligible. The source limits it to 240 characters and a small vocabulary for finding an order. Unrecognized, sensitive or ambiguous replies fail closed before export, so even a harmless answer with different wording can be rejected. The adapter never substitutes a scripted reply.
+
+The question requests no lookup. The bundled orders API describes a placeholder service. Only a completed `getOrder` function call paired to a returned output by its call ID can supply `gen_ai.tool.name` on the root. The name alone proves no business outcome. No arguments, result payloads, call IDs, annotations or reasoning are exported. There are no inferred model or tool spans, so Story can show zero internal calls.
 
 Each command emits one JSON object. Exit zero requires `{"ok":true}` with an additional `traceId` for a completed call and accepted export. Confirm arrival separately by that ID in the intended Product. Run `node --test tests/*.test.ts` for local tests with fake Azure and OTLP responses.
 

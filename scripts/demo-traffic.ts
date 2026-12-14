@@ -5,6 +5,7 @@ import { isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { releaseConfirmation } from "./confirm-release.ts";
 import { createAzureInvoker } from "./invoke.ts";
+import { returnsQuestion } from "./returns-story.ts";
 import { observationFromEnv } from "./observe.ts";
 import {
   applicationEndpoint,
@@ -20,8 +21,6 @@ import {
 } from "./release.ts";
 
 const ingest = "https://ingest.aws-dev.impact.ai/v1/traces";
-const question =
-  "What information should I have ready to ask about a return? Please give general guidance only. Do not look up an order or take any action.";
 
 async function demoTraffic(args: string[], env: NodeJS.ProcessEnv) {
   const [mode] = args;
@@ -92,6 +91,7 @@ async function demoTraffic(args: string[], env: NodeJS.ProcessEnv) {
     plan,
     receipt,
     getToken,
+    captureReturnsDemo: true,
     observation: {
       ...observation,
       onAccepted: (id) => {
@@ -100,7 +100,7 @@ async function demoTraffic(args: string[], env: NodeJS.ProcessEnv) {
     },
   });
   try {
-    const result = await invoker.invoke(question);
+    const result = await invoker.invoke(returnsQuestion);
     if (result.status !== "completed" || !/^[A-Za-z0-9_-]+$/u.test(result.responseId))
       throw new Error("invocation_failed");
   } finally {
@@ -127,6 +127,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       "version_mismatch",
       "qualification_version_changed",
       "invocation_failed",
+      "unsafe_demo_response",
       "export_failed",
     ];
     const code =

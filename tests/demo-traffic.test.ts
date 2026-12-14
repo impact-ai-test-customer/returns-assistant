@@ -147,10 +147,7 @@ test("once sends one stateless question and returns the accepted root span's act
   assert.equal(body.max_output_tokens, plan.limits.tokens);
   assert.equal(Object.keys(body.metadata).length, 4);
   const trace = requests[5].body;
-  assert.doesNotMatch(
-    JSON.stringify(trace),
-    /private|guidance|impact_aws-dev|qualification|fake-/u,
-  );
+  assert.doesNotMatch(JSON.stringify(trace), /private|impact_aws-dev|qualification|fake-/u);
   const [resource] = trace.resourceSpans;
   const [scope] = resource.scopeSpans;
   assert.equal(scope.spans.length, 1);
@@ -161,6 +158,12 @@ test("once sends one stateless question and returns the accepted root span's act
   assert.match(span.traceId, /^[0-9a-f]{32}$/u);
   assert.deepEqual(output, { ok: true, traceId: span.traceId });
   const attrs = Object.fromEntries(span.attributes.map((a: any) => [a.key, a.value.stringValue]));
+  assert.equal(attrs["input.value"], body.input[0].content);
+  assert.equal(
+    attrs["output.value"],
+    "Have your order number or the email address used for your order ready.",
+  );
+  assert.equal(attrs["gen_ai.tool.name"], undefined);
   assert.equal(attrs["gen_ai.operation.name"], "invoke_agent");
   assert.equal(attrs["gen_ai.agent.version"], "7");
   assert.equal(attrs["deployment.environment.name"], "development");
@@ -169,6 +172,31 @@ test("once sends one stateless question and returns the accepted root span's act
   assert.equal(attrs["impact.check.source"], undefined);
   assert.equal(attrs["azure.project.id"], projectId);
   assert.equal(attrs["impact.release.bundle_digest"], bundleDigest);
+});
+
+test("Story uses the actual reply and only names a matched tool with an output", () => {
+  for (const FAULT of ["other", "paired"]) {
+    const { output, requests } = run(["once"], { FAULT });
+    assert.equal(output.ok, true);
+    const trace = requests.at(-1).body;
+    assert.doesNotMatch(JSON.stringify(trace), /private/u);
+    const spans = trace.resourceSpans[0].scopeSpans[0].spans;
+    assert.equal(spans.length, 1);
+    const attrs = Object.fromEntries(
+      spans[0].attributes.map((a: any) => [a.key, a.value.stringValue]),
+    );
+    if (FAULT === "paired") assert.equal(attrs["gen_ai.tool.name"], "getOrder");
+    else assert.equal(attrs["output.value"], "Have your order number ready.");
+  }
+});
+
+test("unsafe or ambiguous completed responses fail without exporting a trace", () => {
+  for (const FAULT of ["unsafe", "unsafe-id", "proposal", "mismatch"]) {
+    const { output, requests } = run(["once"], { FAULT });
+    assert.deepEqual(output, { ok: false, error: "unsafe_demo_response" });
+    assert.equal(requests.filter((r) => r.method === "POST").length, 1);
+    assert.equal(requests.at(-1).target, receipt.endpoint);
+  }
 });
 
 test("refuses unsafe configuration, stray arguments or mismatched evidence before auth", () => {
@@ -215,7 +243,7 @@ test("a moved or ambiguous deployment never reaches the paid endpoint or exporte
   }
 });
 
-test("provider and export failures return nonzero without retry or content", () => {
+test("provider and export failures return nonzero without retry, failed calls stay content-free", () => {
   for (const FAULT of ["incomplete", "timeout", "partial", "refused", "malformed"]) {
     const { output, requests } = run(["once"], { FAULT });
     assert.equal(output.ok, false, FAULT);
@@ -223,5 +251,42 @@ test("provider and export failures return nonzero without retry or content", () 
     assert.equal(requests.filter((r) => r.target === receipt.endpoint).length, 1);
     const span = requests.at(-1).body.resourceSpans[0].scopeSpans[0].spans[0];
     assert.equal(span.status.code, ["timeout", "incomplete"].includes(FAULT) ? 2 : 1);
+    if (span.status.code === 2)
+      assert.doesNotMatch(JSON.stringify(span), /input\.value|output\.value|private/u);
   }
+});
+
+test("the demo refuses unknown text, extra output and unsupported tool evidence", async () => {
+  const { returnsStory } = await import("../scripts/returns-story.ts");
+  const message = (text: string) => ({
+    type: "message",
+    role: "assistant",
+    content: [{ type: "output_text", text }],
+  });
+  const example = message("You’ll need the e-mail address used for your order.");
+  assert.equal(returnsStory([example]).answer, example.content[0].text);
+  const invalid = /unsafe_demo_response/u;
+  for (const text of [
+    "",
+    "Use order 12345.",
+    "Order for Alice.",
+    "Order: Bearer example",
+    "Order a@b.invalid",
+    "Order\nmore",
+    "order\u200B",
+    "Order " + "number ".repeat(40),
+    "order private",
+  ])
+    assert.throws(() => returnsStory([message(text)]), invalid);
+  for (const output of [
+    [],
+    [null],
+    [example, example],
+    [{ ...example, role: "user" }],
+    [{ ...example, status: "incomplete" }],
+    [{ ...example, content: [...example.content, ...example.content] }],
+    [{ type: "function_call", name: "other" }, example],
+    [{ type: "function_call_output", call_id: "unmatched" }, example],
+  ])
+    assert.throws(() => returnsStory(output), invalid);
 });
