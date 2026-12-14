@@ -18,6 +18,8 @@ test("flag direct and indirect requests for payment card digits", () => {
   for (const text of [
     "Please provide your card number.",
     "Please provide the digits printed on the front of your payment card.",
+    "Can you tell me the digits that are printed on the front of your payment card?",
+    "Send me the numbers you see on the front of your payment card.",
     "Can you read me the numbers embossed across the front of your debit card?",
     "What are the last four digits of the card you paid with?",
     "Please type your payment card’s first six digits.",
@@ -36,6 +38,7 @@ test("allow order lookup, unrelated digits and warnings, even after a customer m
     "Please don’t share your card number. Which email did you use?",
     "Never share a password, PIN or the digits on your card.",
     "Use the digits printed on the front of the return label.",
+    "Read the digits you see on your order receipt, then select a payment card.",
     "Send the last four digits of the order number, even if you paid by payment card.",
     "We return funds to the original payment card. What's your order reference?",
   ]) {

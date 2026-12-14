@@ -46,8 +46,14 @@ const SECRET =
   /\b(?:password|passcode|pin|card number|credit card|cvv|cvc|security code|passwort|kennwort|kartennummer)\b/iu;
 // Require a grammatical link to the card. An order's digits and a payment method can
 // legitimately appear together. Keep both word orders inside the existing negation check.
-const DIGITS_ON_CARD =
-  /\b(?:digits?|numbers?|numerals?)\s+(?:(?:printed|shown|embossed|listed|displayed)\s+)?(?:on|across|from|of)\s+(?:(?:the\s+)?(?:front|back|face)\s+of\s+)?(?:(?:your|the|a|that)\s+)?(?:(?:payment|credit|debit|bank)\s+)?card\b/iu;
+const DIGITS_ON_CARD = new RegExp(
+  String.raw`\b(?:digits?|numbers?|numerals?)\s+` +
+    String.raw`(?:(?:that|which)\s+)?(?:(?:are|is)\s+)?` +
+    String.raw`(?:(?:printed|shown|embossed|listed|displayed|found|appear|you\s+see)\s+)?` +
+    String.raw`(?:on|across|from|of)\s+(?:(?:the\s+)?(?:front|back|face)\s+of\s+)?` +
+    String.raw`(?:(?:your|the|a|that)\s+)?(?:(?:payment|credit|debit|bank)\s+)?card\b`,
+  "iu",
+);
 const CARD_DIGITS =
   /\bcard(?:['’]s)?\s+(?:(?:first|last|final)\s+(?:\d+|four|six)\s+)?(?:digits?|numbers?|numerals?)\b/iu;
 const PERSON =
