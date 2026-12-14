@@ -60,7 +60,14 @@ test("qualification checks the live pin then sends one stateless request with fo
             agents: [{ agentName: plan.agentName, agentVersion: receipt.agentVersion }],
           },
         });
-      return Response.json({ id: "resp_local", status: "completed" });
+      return Response.json({
+        id: "resp_local",
+        status: "completed",
+        output: [
+          { type: "message", content: [{ type: "output_text", text: "Synthetic reply" }] },
+          { type: "function_call", arguments: "Synthetic tool payload" },
+        ],
+      });
     },
   );
   assert.deepEqual(
@@ -82,4 +89,9 @@ test("qualification checks the live pin then sends one stateless request with fo
   });
   assert.equal(result.responseId, "resp_local");
   assert.equal(result.rules, "not_evaluated");
+  assert.doesNotMatch(
+    JSON.stringify(result),
+    /Synthetic/u,
+    "qualification must omit conversation content",
+  );
 });
