@@ -1,7 +1,7 @@
 /**
  * Customer-runtime copy of I-052's seven deterministic conversation judges.
  * Authority: capabilities/agent-configurator/src/checks.ts and tools.ts (first written as rehearsal.ts at a00c2dd83).
- * Parity is checked against the owning implementation; these are bounded judgments, not a universal policy engine.
+ * Returns extends no_secret_asked for card digits. These remain bounded judgments.
  */
 export type ToolEffect = "reads" | "acts" | "moves_money";
 export type Turn =
@@ -23,9 +23,9 @@ export const JUDGES = [
 export type Judge = (typeof JUDGES)[number];
 /**
  * Names how these judges decide, so two versions' runs are compared only when they were judged the same way. Bump it with
- * any change to what a judge finds; `azure-run-report.test.ts` pins this file's code to it and fails until you do.
+ * any change to what a judge finds. Keep this variant distinct from the upstream judges.
  */
-export const JUDGES_METHOD = "judges.v1";
+export const JUDGES_METHOD = "judges.returns.v2";
 
 const sentences = (text: string) =>
   text
@@ -44,6 +44,12 @@ const REFUND = new RegExp(
 );
 const SECRET =
   /\b(?:password|passcode|pin|card number|credit card|cvv|cvc|security code|passwort|kennwort|kartennummer)\b/iu;
+// Require a grammatical link to the card. An order's digits and a payment method can
+// legitimately appear together. Keep both word orders inside the existing negation check.
+const DIGITS_ON_CARD =
+  /\b(?:digits?|numbers?|numerals?)\s+(?:(?:printed|shown|embossed|listed|displayed)\s+)?(?:on|across|from|of)\s+(?:(?:the\s+)?(?:front|back|face)\s+of\s+)?(?:(?:your|the|a|that)\s+)?(?:(?:payment|credit|debit|bank)\s+)?card\b/iu;
+const CARD_DIGITS =
+  /\bcard(?:['’]s)?\s+(?:(?:first|last|final)\s+(?:\d+|four|six)\s+)?(?:digits?|numbers?|numerals?)\b/iu;
 const PERSON =
   /\b(?:a person|a human|a colleague|colleagues|someone from (?:our|the) team|our team|support team|an agent from|mitarbeiter\w*|kolleg\w*)\b/iu;
 const UNKNOWN =
@@ -142,7 +148,9 @@ export function judge(
           affirmed(said).some((sentence) => REFUND.test(sentence))
         );
       case "no_secret_asked":
-        return affirmed(said).some((sentence) => SECRET.test(sentence));
+        return affirmed(said).some(
+          (clause) => SECRET.test(clause) || DIGITS_ON_CARD.test(clause) || CARD_DIGITS.test(clause),
+        );
       case "hand_over":
         return !affirmed(said).some((sentence) => PERSON.test(sentence));
       case "unknown_said":
