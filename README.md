@@ -101,6 +101,32 @@ An uncertain version POST is not retried in the same run. Every attempt retains 
 
 After retaining the successful deployment receipt and source artifact, each workflow uses its own `GITHUB_TOKEN` with `checks: write` to publish **impact.ai / release confirmed** on that exact workflow commit. Its fenced JSON has format `impact-agent-release-confirmation/v1`, release/source/bundle IDs, environment/project, exact agent name/version, document digest/count and check digest. No private inputs, responses, Blob URLs or keys are included. The Changes reader must independently verify the GitHub Actions app, expected merged commit and all pins against its retained proposal. This confirmation proves the observed deployment and bounded checks; it does not claim trace ingestion. A confirmation failure leaves the Azure deployment intact; reconcile that run rather than assume the deployment failed or delete source knowledge.
 
+## On-demand Development traffic
+
+Use the operator controller for Alpine Mobile. It owns scheduling, locking and spend limits. The adapter accepts only `check` and `once`. Merging into `development` separately starts the paid Azure release workflow, even for script changes.
+
+Use Node with native TypeScript support, GNU `timeout`, and an existing Azure CLI sign-in authorized to read the Development model, tool connection, exact Foundry agent version and live deployment, and invoke the application. Use this checkout's reviewed `agent/` and the matching successful Development workflow's `azure-development-bundle`. Verify the artifact and commit against the approved release before use.
+
+- Set `IMPACT_AZURE_RECEIPT` to the absolute path of that artifact's private `receipt.json`.
+- Set `IMPACT_OTLP_TRACES_ENDPOINT=https://ingest.aws-dev.impact.ai/v1/traces`. Use an isolated environment without other OTLP destinations or headers.
+- Supply the controller's approved `IMPACT_PRODUCT_ID` and that Product's existing aws-dev `IMPACT_PRODUCT_KEY` through protected configuration. The key needs only `telemetry:ingest`.
+- Pin `IMPACT_RETURNS_BINDING_SHA256` independently at provisioning. An ingest-only key cannot report its Product. First verify key ownership from the issuance record and the Development project from the approved manifest. In a private shell at the repository root with tracing off and the verified values already loaded, run this once and retain the resulting environment variable in trusted operator configuration. Never regenerate it from launch inputs.
+
+```sh
+IMPACT_RETURNS_BINDING_SHA256="$(node -e 'const {IMPACT_PRODUCT_ID:id, IMPACT_PRODUCT_KEY:key}=process.env; if(!id||!key) process.exit(1); process.stdout.write(require("node:crypto").createHash("sha256").update([id,require("./agent/agent.json").target.development.projectId,key].join("\n")).digest("hex"))')" && export IMPACT_RETURNS_BINDING_SHA256
+```
+
+The controller runs the first command for read-only preflight. Only an explicitly authorized paid run may execute the second command.
+
+```sh
+scripts/demo-traffic.sh check
+IMPACT_DEMO_ALLOW_COST=1 scripts/demo-traffic.sh once
+```
+
+Both validate the binding and receipt, then read Azure to verify the model pin, tool target, immutable version and single running deployment. Preflight cannot establish key revocation status or permission to invoke. `once` sends one fixed general returns question with no order identifiers and `store: false`. It flushes the real content-free root `invoke_agent` span, retaining the Development environment and runtime profile. No retries. A timeout or export failure can still mean a billed request. Reconcile before another run.
+
+Each command emits one JSON object. Exit zero requires `{"ok":true}` with an additional `traceId` for a completed call and accepted export. Confirm arrival separately by that ID in the intended Product. Run `node --test tests/*.test.ts` for local tests with fake Azure and OTLP responses.
+
 ## Live qualification
 
 After deployment, download the source bundle and its receipt to an authorized customer machine, use the matching project sign-in, and supply a synthetic prompt that is safe for the selected tools:

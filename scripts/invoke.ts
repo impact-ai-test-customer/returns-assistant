@@ -4,8 +4,8 @@
  * content-free span per attempted call, stamped with the release. Calls that bypass it emit nothing.
  */
 
-import { createEmitter, type ObservationConfig, observationFromEnv } from "./observe.js";
-import { callAgent, type Receipt, type ReleasePlan } from "./release.js";
+import { createEmitter, type ObservationConfig, observationFromEnv } from "./observe.ts";
+import { callAgent, type Receipt, type ReleasePlan } from "./release.ts";
 
 export interface AzureInvokerDeps {
   plan: ReleasePlan;

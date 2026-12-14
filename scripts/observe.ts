@@ -7,6 +7,8 @@ export interface ObservationConfig {
   timeoutMs?: number;
   /** `impact.observation.profile`; production calls use `azure_invocation_boundary`. */
   profile?: string;
+  /** Runtime export acknowledgment, still pending readback. */
+  onAccepted?: (traceId: string) => void;
 }
 /** Both values or neither, as the release step hands them over; half a setup is invalid, never silently dropped. */
 export function observationFromEnv(env: Record<string, string | undefined>) {
@@ -33,6 +35,7 @@ export function invocationSpan(
   value: InvocationObservation,
   profile = "azure_qualification_invocation_boundary",
 ) {
+  const runtime = profile === "azure_invocation_boundary";
   const attributes = {
     "gen_ai.operation.name": "invoke_agent",
     "gen_ai.agent.id": value.agentName,
@@ -66,11 +69,20 @@ export function invocationSpan(
         {
           resource: {
             attributes: [
-              { key: "service.name", value: { stringValue: "impact-azure-qualification" } },
+              {
+                key: "service.name",
+                value: { stringValue: runtime ? value.agentName : "impact-azure-qualification" },
+              },
             ],
           },
           scopeSpans: [
-            { scope: { name: "impact.azure.qualification", version: "1" }, spans: [span] },
+            {
+              scope: {
+                name: runtime ? "impact.azure.invoke" : "impact.azure.qualification",
+                version: "1",
+              },
+              spans: [span],
+            },
           ],
         },
       ],
@@ -116,7 +128,15 @@ export async function exportInvocation(
     const result = (await response.json()) as {
       partialSuccess?: { rejectedSpans?: string | number };
     };
-    if (result.partialSuccess?.rejectedSpans && String(result.partialSuccess.rejectedSpans) !== "0")
+    const partial = result?.partialSuccess;
+    if (
+      !result ||
+      typeof result !== "object" ||
+      Array.isArray(result) ||
+      (partial !== undefined &&
+        (!partial || typeof partial !== "object" || Array.isArray(partial))) ||
+      (partial?.rejectedSpans !== undefined && ![0, "0"].includes(partial.rejectedSpans))
+    )
       return { ...evidence, state: "refused" as const };
     return { ...evidence, state: "accepted_pending_readback" as const };
   } catch {
@@ -147,8 +167,10 @@ export function createEmitter(
         fetcher,
       )
         .then((result) => {
-          if (result.state === "accepted_pending_readback") counts.accepted += 1;
-          else counts.failed += 1;
+          if (result.state === "accepted_pending_readback") {
+            counts.accepted += 1;
+            config.onAccepted?.(result.traceId);
+          } else counts.failed += 1;
         })
         .catch(() => {
           counts.failed += 1;

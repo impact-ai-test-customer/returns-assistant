@@ -360,7 +360,7 @@ export function prepareRelease(
 }
 export type ReleasePlan = ReturnType<typeof prepareRelease>;
 
-function verifyVersion(value: unknown, plan: ReleasePlan) {
+export function verifyVersion(value: unknown, plan: ReleasePlan) {
   const x = obj(value);
   const metadata = obj(x.metadata);
   if (
@@ -396,6 +396,57 @@ async function findVersion(plan: ReleasePlan, call: ProviderCall) {
   }
   throw new Error("versions_incomplete");
 }
+async function verifyModelPin(plan: ReleasePlan, call: ProviderCall) {
+  const accountId = plan.selected.projectId.slice(
+    0,
+    plan.selected.projectId.lastIndexOf("/projects/"),
+  );
+  const model = obj(
+    obj(
+      await call(
+        `${ARM}${accountId}/deployments/${plan.selected.model.deployment}?api-version=2025-06-01`,
+      ),
+    ).properties,
+  );
+  const actualModel = obj(model.model);
+  if (
+    actualModel.name !== plan.selected.model.name ||
+    actualModel.version !== plan.selected.model.version ||
+    model.versionUpgradeOption !== "NoAutoUpgrade"
+  )
+    throw new Error("model_pin");
+}
+
+/** Read-only checks shared with the on-demand caller. Never run release replay as a preflight. */
+export async function verifyBindings(plan: ReleasePlan, call: ProviderCall) {
+  await verifyModelPin(plan, call);
+  for (const connection of plan.connections) {
+    const actual = obj(obj(await call(`${ARM}${connection.id}?api-version=2025-06-01`)).properties);
+    if (new URL(str(actual.target)).href !== connection.target)
+      throw new Error("tool_connection_target");
+  }
+  for (const store of plan.selected.vectorStores) {
+    const actual = obj(await call(`${plan.selected.endpoint}/openai/v1/vector_stores/${store}`));
+    if (actual.id !== store || actual.status !== "completed")
+      throw new Error("file_search_not_ready");
+    if (plan.knowledge) {
+      const metadata = obj(actual.metadata);
+      const counts = obj(actual.file_counts);
+      if (
+        metadata.impact_release !== plan.releaseId ||
+        metadata.impact_source !== plan.sourceDigest ||
+        metadata.impact_documents !== plan.knowledge.documentsDigest ||
+        counts.completed !== plan.knowledge.documentCount ||
+        counts.total !== plan.knowledge.documentCount ||
+        counts.failed !== 0 ||
+        counts.cancelled !== 0 ||
+        counts.in_progress !== 0
+      )
+        throw new Error("knowledge_store_mismatch");
+    }
+  }
+}
+
 export async function runRelease(
   plan: ReleasePlan,
   call: ProviderCall,
@@ -445,49 +496,7 @@ export async function runRelease(
     )
       throw new Error("promotion_receipt");
   }
-  const accountId = plan.selected.projectId.slice(
-    0,
-    plan.selected.projectId.lastIndexOf("/projects/"),
-  );
-  const model = obj(
-    obj(
-      await call(
-        `${ARM}${accountId}/deployments/${plan.selected.model.deployment}?api-version=2025-06-01`,
-      ),
-    ).properties,
-  );
-  const actualModel = obj(model.model);
-  if (
-    actualModel.name !== plan.selected.model.name ||
-    actualModel.version !== plan.selected.model.version ||
-    model.versionUpgradeOption !== "NoAutoUpgrade"
-  )
-    throw new Error("model_pin");
-  for (const connection of plan.connections) {
-    const actual = obj(obj(await call(`${ARM}${connection.id}?api-version=2025-06-01`)).properties);
-    if (new URL(str(actual.target)).href !== connection.target)
-      throw new Error("tool_connection_target");
-  }
-  for (const store of plan.selected.vectorStores) {
-    const actual = obj(await call(`${plan.selected.endpoint}/openai/v1/vector_stores/${store}`));
-    if (actual.id !== store || actual.status !== "completed")
-      throw new Error("file_search_not_ready");
-    if (plan.knowledge) {
-      const metadata = obj(actual.metadata);
-      const counts = obj(actual.file_counts);
-      if (
-        metadata.impact_release !== plan.releaseId ||
-        metadata.impact_source !== plan.sourceDigest ||
-        metadata.impact_documents !== plan.knowledge.documentsDigest ||
-        counts.completed !== plan.knowledge.documentCount ||
-        counts.total !== plan.knowledge.documentCount ||
-        counts.failed !== 0 ||
-        counts.cancelled !== 0 ||
-        counts.in_progress !== 0
-      )
-        throw new Error("knowledge_store_mismatch");
-    }
-  }
+  await verifyBindings(plan, call);
   const appId = `${plan.selected.projectId}/applications/${plan.agentName}`;
   const appUrl = `${ARM}${appId}?api-version=${ARM_API}`;
   const deploymentUrl = `${ARM}${appId}/agentdeployments/live?api-version=${ARM_API}`;
@@ -552,22 +561,7 @@ export async function runRelease(
         checkReport.state === "finding" ? "release_check_finding" : "release_check_incomplete",
       );
   }
-  if (plan.checks) {
-    const current = obj(
-      obj(
-        await call(
-          `${ARM}${accountId}/deployments/${plan.selected.model.deployment}?api-version=2025-06-01`,
-        ),
-      ).properties,
-    );
-    const chosen = obj(current.model);
-    if (
-      chosen.name !== plan.selected.model.name ||
-      chosen.version !== plan.selected.model.version ||
-      current.versionUpgradeOption !== "NoAutoUpgrade"
-    )
-      throw new Error("model_pin");
-  }
+  if (plan.checks) await verifyModelPin(plan, call);
   if (!options.verifyOnly && previousVersion !== version) {
     const app = await call(appUrl);
     if (!app)
@@ -624,7 +618,7 @@ export async function runRelease(
     agentName: plan.agentName,
     agentVersion: version,
     applicationId: appId,
-    endpoint: `${plan.selected.endpoint}/applications/${plan.agentName}/protocols/openai/responses?api-version=2025-11-15-preview`,
+    endpoint: applicationEndpoint(plan),
     previousVersion,
     limits: plan.limits,
     ...(plan.knowledge ? { knowledge: plan.knowledge } : {}),
@@ -778,6 +772,29 @@ export async function readBundle(root: string) {
   return files;
 }
 
+export async function verifyLiveDeployment(plan: ReleasePlan, receipt: Receipt, call: ProviderCall) {
+  const deployment = obj(
+    obj(
+      await call(
+        `${ARM}${plan.selected.projectId}/applications/${plan.agentName}/agentdeployments/live?api-version=${ARM_API}`,
+      ),
+    ).properties,
+  );
+  const agents = list(deployment.agents);
+  if (
+    agents.length !== 1 ||
+    obj(agents[0]).agentName !== plan.agentName ||
+    obj(agents[0]).agentVersion !== receipt.agentVersion ||
+    deployment.provisioningState !== "Succeeded" ||
+    deployment.state !== "Running"
+  )
+    throw new Error("qualification_version_changed");
+}
+
+export function applicationEndpoint(plan: ReleasePlan) {
+  return `${plan.selected.endpoint}/applications/${plan.agentName}/protocols/openai/responses?api-version=2025-11-15-preview`;
+}
+
 /**
  * The one controlled agent call, shared by qualification and the production wrapper (`invoke.ts`): checks the receipt,
  * reads the live deployment, then makes one responses call to the endpoint derived from validated project bindings.
@@ -801,38 +818,23 @@ export async function callAgent(
     throw new Error("qualification_receipt");
   if (!input.trim() || input.length > 16_000) throw new Error("qualification_input");
   const call = azureClient(plan, getToken, fetcher, plan.limits.secondsPerTurn * 1000);
-  const deployment = obj(
-    obj(
-      await call(
-        `${ARM}${plan.selected.projectId}/applications/${plan.agentName}/agentdeployments/live?api-version=${ARM_API}`,
-      ),
-    ).properties,
-  );
-  const agents = list(deployment.agents);
-  if (
-    agents.length !== 1 ||
-    obj(agents[0]).agentName !== plan.agentName ||
-    obj(agents[0]).agentVersion !== receipt.agentVersion ||
-    deployment.state !== "Running"
-  )
-    throw new Error("qualification_version_changed");
+  await verifyLiveDeployment(plan, receipt, call);
   // Ignore any URL from a supplied receipt: derive the endpoint from validated project bindings.
-  const endpoint = `${plan.selected.endpoint}/applications/${plan.agentName}/protocols/openai/responses?api-version=2025-11-15-preview`;
+  const endpoint = applicationEndpoint(plan);
   const startedAtMs = Date.now();
   onAttempt?.(startedAtMs);
   const response = obj(
     await call(endpoint, "POST", {
       input: [{ role: "user", content: input }],
       max_output_tokens: plan.limits.tokens,
-      store: true,
+      // The application accepts stateless requests only. The version and call share
+      // the metadata limit, so keep the call to the four qualification fields.
+      store: false,
       metadata: {
         impact_source: plan.sourceDigest,
         impact_release: plan.releaseId,
-        impact_bundle: plan.bundleDigest,
         impact_agent_version: receipt.agentVersion,
         impact_environment: plan.environment,
-        impact_project: plan.selected.projectId,
-        impact_agent_name: plan.agentName,
       },
     }),
   );
@@ -946,6 +948,31 @@ export async function loadPrivateBundle(
     throw new Error("private_bundle_documents");
   return bundle;
 }
+export function azureCliToken(audience: string, subscription?: string) {
+  const token = execFileSync(
+    "az",
+    [
+      "account",
+      "get-access-token",
+      ...(subscription ? ["--subscription", subscription] : []),
+      "--resource",
+      audience,
+      "--query",
+      "accessToken",
+      "-o",
+      "tsv",
+    ],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      env: { ...process.env, IMPACT_PRODUCT_KEY: undefined },
+      ...(subscription ? { timeout: 10_000, killSignal: "SIGKILL" as const } : {}),
+    },
+  ).trim();
+  if (!token || /\s/u.test(token)) throw new Error("azure_authentication");
+  return token;
+}
+
 async function main() {
   const args = new Map<string, string>();
   for (let i = 2; i < process.argv.length; i += 2) {
@@ -986,21 +1013,7 @@ async function main() {
   const promotionReceipt = receiptPath
     ? (JSON.parse(await readFile(receiptPath, "utf8")) as Receipt)
     : undefined;
-  const getToken = (audience: string) =>
-    execFileSync(
-      "az",
-      [
-        "account",
-        "get-access-token",
-        "--resource",
-        audience,
-        "--query",
-        "accessToken",
-        "-o",
-        "tsv",
-      ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    ).trim();
+  const getToken = azureCliToken;
   if (action === "qualify") {
     const prior = JSON.parse(
       await readFile(args.get("--receipt") ?? "receipt.json", "utf8"),
