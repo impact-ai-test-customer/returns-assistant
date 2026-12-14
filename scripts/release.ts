@@ -824,15 +824,14 @@ export async function callAgent(
     await call(endpoint, "POST", {
       input: [{ role: "user", content: input }],
       max_output_tokens: plan.limits.tokens,
-      store: true,
+      // The application accepts stateless requests only. The version and call share
+      // the metadata limit, so keep the call to the four qualification fields.
+      store: false,
       metadata: {
         impact_source: plan.sourceDigest,
         impact_release: plan.releaseId,
-        impact_bundle: plan.bundleDigest,
         impact_agent_version: receipt.agentVersion,
         impact_environment: plan.environment,
-        impact_project: plan.selected.projectId,
-        impact_agent_name: plan.agentName,
       },
     }),
   );

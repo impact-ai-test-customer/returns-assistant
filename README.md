@@ -130,7 +130,7 @@ Inspection reads files only. It neither verifies the full deployment receipt nor
 
 Before any authorized call, confirm the selected subscription and tenant, Development project and tool target. Check the model deployment name, version and upgrade policy against the manifest. Read the project's `applications/{agentName}/agentdeployments/live` and require `Succeeded`, `Running` and exactly the receipt's single agent and version. Stop on missing or mismatched evidence.
 
-**Compatibility blocker for this checkout.** The November 2026 exercise required stateless requests and four metadata fields. This branch's `callAgent` still sends `store: true` and seven fields. Resolve that mismatch before using the generic command below. Qualification checks the running version before sending a paid request, but records neither the reply nor a rule judgment. Arrange private reply inspection and match the response ID, release and version to a fresh trace in the intended Product. Keep prompts and answers out of telemetry. An accepted export alone is insufficient.
+Qualification checks the running version before sending a paid, stateless request (`store: false`). The request carries only source, release, agent version and environment metadata. The helper records neither the reply nor a rule judgment. Arrange private reply inspection at the caller and match the response ID, release and version to a fresh trace in the intended Product. Keep prompts and answers out of telemetry. An accepted export alone is insufficient.
 
 After deployment, download the source bundle and its receipt to an authorized customer machine, use the matching project sign-in, and supply a synthetic prompt that is safe for the selected tools:
 
